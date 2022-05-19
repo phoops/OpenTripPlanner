@@ -61,6 +61,7 @@ public class HttpUtils {
         HttpClient httpClient = HttpClientBuilder.create()
                 .setDefaultSocketConfig(SocketConfig.custom().setSoTimeout(TIMEOUT_SOCKET).build())
                 .setConnectionTimeToLive(TIMEOUT_CONNECTION, TimeUnit.MILLISECONDS)
+                .useSystemProperties() // this way we can use proxy settings from system properties
                 .build();
 
         return httpClient;
