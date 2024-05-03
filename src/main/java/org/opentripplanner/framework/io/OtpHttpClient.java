@@ -133,6 +133,7 @@ public class OtpHttpClient implements AutoCloseable {
           .setTimeToLive(TimeValue.of(connectionTtl))
           .build()
       )
+      .useSystemProperties()
       .build();
 
     HttpClientBuilder httpClientBuilder = HttpClients
