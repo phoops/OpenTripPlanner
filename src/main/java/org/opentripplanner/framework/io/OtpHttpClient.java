@@ -139,7 +139,8 @@ public class OtpHttpClient implements AutoCloseable {
     HttpClientBuilder httpClientBuilder = HttpClients
       .custom()
       .setConnectionManager(connectionManager)
-      .setDefaultRequestConfig(requestConfig(timeout));
+      .setDefaultRequestConfig(requestConfig(timeout))
+      .useSystemProperties();
 
     httpClient = httpClientBuilder.build();
   }
