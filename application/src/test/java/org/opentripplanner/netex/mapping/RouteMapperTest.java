@@ -22,14 +22,17 @@ import org.opentripplanner.transit.model.network.GroupOfRoutes;
 import org.opentripplanner.transit.model.network.Route;
 import org.opentripplanner.transit.model.organization.Agency;
 import org.opentripplanner.transit.model.organization.Branding;
+import org.opentripplanner.transit.model.organization.Operator;
 import org.opentripplanner.transit.service.SiteRepository;
 import org.rutebanken.netex.model.AllVehicleModesOfTransportEnumeration;
 import org.rutebanken.netex.model.Authority;
 import org.rutebanken.netex.model.BrandingRefStructure;
+import org.rutebanken.netex.model.ContactStructure;
 import org.rutebanken.netex.model.GroupOfLinesRefStructure;
 import org.rutebanken.netex.model.Line;
 import org.rutebanken.netex.model.MultilingualString;
 import org.rutebanken.netex.model.Network;
+import org.rutebanken.netex.model.OperatorRefStructure;
 import org.rutebanken.netex.model.PresentationStructure;
 import org.rutebanken.netex.model.TransportOrganisationRefStructure;
 
@@ -41,6 +44,9 @@ class RouteMapperTest {
   private static final String GOL_NAME_1 = "G1";
   private static final String GOL_NAME_2 = "G2";
   private static final String AUTHORITY_ID = "RUT:Authority:1";
+  private static final String OPERATOR_ID = "RUT:Operator:1";
+  private static final String OPERATOR_NAME = "Autolinee Toscane S.p.A.";
+  private static final String OPERATOR_URL = "https://www.at-bus.it";
   private static final String BRANDING_ID = "RUT:Branding:1";
   private static final String LINE_ID = "RUT:Line:1";
   private static final String FERRY_WITHOUT_BICYCLES_ID = "RUT:Line:2:NoBicycles";
@@ -109,6 +115,65 @@ class RouteMapperTest {
     Route route = routeMapper.mapRoute(line);
 
     assertEquals(AUTHORITY_ID, route.getAgency().getId().getId());
+  }
+
+  /**
+   * When a NeTEx Line has no AuthorityRef but has an OperatorRef, the Operator should be used
+   * as the Agency rather than falling back to a dummy agency. This covers NeTEx feeds following
+   * the Italian EPIP profile, where Lines reference an Operator but no Authority directly.
+   */
+  @Test
+  void mapRouteUsesOperatorAsAgencyWhenNoAuthorityFound() {
+    NetexEntityIndex netexIndex = new NetexEntityIndex();
+    OtpTransitServiceBuilder transitBuilder = new OtpTransitServiceBuilder(
+      new SiteRepository(),
+      DataImportIssueStore.NOOP
+    );
+
+    // Register an Operator in the index (no Authority registered)
+    transitBuilder
+      .getOperatorsById()
+      .add(
+        Operator.of(MappingSupport.ID_FACTORY.createId(OPERATOR_ID))
+          .withName(OPERATOR_NAME)
+          .withUrl(OPERATOR_URL)
+          .build()
+      );
+
+    // Line has OperatorRef but no AuthorityRef / Network
+    Line line = new Line();
+    line.setId(LINE_ID);
+    line.setTransportMode(AllVehicleModesOfTransportEnumeration.BUS);
+    line.setName(new MultilingualString().withValue("Line 1"));
+    line.setPublicCode("L1");
+    line.setOperatorRef(new OperatorRefStructure().withRef(OPERATOR_ID));
+
+    RouteMapper routeMapper = new RouteMapper(
+      DataImportIssueStore.NOOP,
+      MappingSupport.ID_FACTORY,
+      transitBuilder.getAgenciesById(),
+      transitBuilder.getOperatorsById(),
+      transitBuilder.getBrandingsById(),
+      transitBuilder.getGroupsOfRoutesByRouteId(),
+      transitBuilder.getGroupOfRouteById(),
+      netexIndex.readOnlyView(),
+      TimetableRepositoryForTest.TIME_ZONE_ID,
+      EMPTY_FERRY_WITHOUT_BICYCLE_IDS
+    );
+
+    Route route = routeMapper.mapRoute(line);
+
+    assertNotNull(route);
+    Agency agency = route.getAgency();
+    assertNotNull(agency);
+    assertEquals(OPERATOR_ID, agency.getId().getId());
+    assertEquals(OPERATOR_NAME, agency.getName());
+    assertEquals(OPERATOR_URL, agency.getUrl());
+    // Must NOT be the dummy agency
+    assertTrue(
+      !agency.getId().getId().startsWith("Dummy-"),
+      "Agency should not be the dummy fallback"
+    );
   }
 
   @Test

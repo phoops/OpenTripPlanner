@@ -41,7 +41,13 @@ public class ServiceJourneyInfo {
       .getPointsInSequence()
       .getPointInJourneyPatternOrStopPointInJourneyPatternOrTimingPointInJourneyPattern()
       .stream()
-      .collect(Collectors.toMap(EntityStructure::getId, point -> point.getOrder().intValueExact()));
+      .collect(
+        Collectors.toMap(
+          EntityStructure::getId,
+          point -> point.getOrder().intValueExact(),
+          (a, b) -> a
+        )
+      );
     return serviceJourney
       .getPassingTimes()
       .getTimetabledPassingTime()
@@ -99,8 +105,10 @@ public class ServiceJourneyInfo {
       .getPointInJourneyPatternOrStopPointInJourneyPatternOrTimingPointInJourneyPattern()
       .stream()
       .collect(
-        Collectors.toMap(EntityStructure::getId, p ->
-          ((StopPointInJourneyPattern) p).getScheduledStopPointRef().getValue().getRef()
+        Collectors.toMap(
+          EntityStructure::getId,
+          p -> ((StopPointInJourneyPattern) p).getScheduledStopPointRef().getValue().getRef(),
+          (a, b) -> a
         )
       );
   }

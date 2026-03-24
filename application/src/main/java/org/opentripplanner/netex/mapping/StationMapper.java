@@ -66,6 +66,7 @@ class StationMapper {
   Station mapStopPlaceToStation(FeedScopedId id, StopPlace stopPlace) {
     var builder = Station.of(id)
       .withName(resolveName(stopPlace))
+      .withCode(stopPlace.getPublicCode())
       .withCoordinate(mapCoordinate(stopPlace))
       .withShouldRouteToCentroid(shouldRouteToCentroid(id))
       .withDescription(

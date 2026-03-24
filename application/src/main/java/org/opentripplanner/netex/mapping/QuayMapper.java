@@ -73,6 +73,7 @@ class QuayMapper {
       .regularStop(id)
       .withParentStation(parentStation)
       .withName(parentStation.getName())
+      .withCode(parentStation.getCode())
       .withPlatformCode(quay.getPublicCode())
       .withDescription(
         NonLocalizedString.ofNullable(quay.getDescription(), MultilingualString::getValue)

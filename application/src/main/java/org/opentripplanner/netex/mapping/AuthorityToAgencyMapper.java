@@ -5,6 +5,7 @@ import static org.opentripplanner.netex.mapping.support.NetexObjectDecorator.wit
 import org.opentripplanner.netex.mapping.support.FeedScopedIdFactory;
 import org.opentripplanner.transit.model.organization.Agency;
 import org.opentripplanner.transit.model.organization.AgencyBuilder;
+import org.opentripplanner.transit.model.organization.Operator;
 import org.opentripplanner.utils.lang.StringUtils;
 import org.rutebanken.netex.model.Authority;
 
@@ -46,6 +47,24 @@ class AuthorityToAgencyMapper {
       target.withUrl(c.getUrl());
       target.withPhone(c.getPhone());
     });
+    return target.build();
+  }
+
+  /**
+   * Map an OTP Operator to an Agency. Used as fallback when no Authority is found for a Line
+   * that only has an OperatorRef. The operator's id, name, url and phone are preserved; the
+   * feed timezone is inherited from this mapper instance.
+   */
+  Agency mapOperatorToAgency(Operator source) {
+    AgencyBuilder target = Agency.of(source.getId())
+      .withName(source.getName())
+      .withTimezone(timeZone);
+    if (source.getUrl() != null) {
+      target.withUrl(source.getUrl());
+    }
+    if (source.getPhone() != null) {
+      target.withPhone(source.getPhone());
+    }
     return target.build();
   }
 

@@ -1,5 +1,6 @@
 package org.opentripplanner.updater.trip.siri;
 
+import static java.lang.Boolean.FALSE;
 import static java.lang.Boolean.TRUE;
 import static org.opentripplanner.updater.spi.UpdateError.UpdateErrorType.EMPTY_STOP_POINT_REF;
 import static org.opentripplanner.updater.spi.UpdateError.UpdateErrorType.NOT_MONITORED;
@@ -202,9 +203,11 @@ public class SiriRealTimeTripUpdateAdapter {
     String dataSource = estimatedVehicleJourney.getDataSource();
 
     // Check if EstimatedVehicleJourney is reported as NOT monitored, ignore the notMonitored-flag
-    // if the journey is NOT monitored because it has been cancelled
+    // if the journey is NOT monitored because it has been cancelled.
+    // Treat absent Monitored field (null) as monitored=true — the Italian SIRI EPIP profile
+    // does not mandate the Monitored element, so null should not be treated as false.
     if (
-      !TRUE.equals(estimatedVehicleJourney.isMonitored()) &&
+      FALSE.equals(estimatedVehicleJourney.isMonitored()) &&
       !TRUE.equals(estimatedVehicleJourney.isCancellation())
     ) {
       return UpdateError.result(trip != null ? trip.getId() : null, NOT_MONITORED, dataSource);
@@ -284,9 +287,11 @@ public class SiriRealTimeTripUpdateAdapter {
     String dataSource = estimatedVehicleJourney.getDataSource();
 
     // Check if EstimatedVehicleJourney is reported as NOT monitored, ignore the notMonitored-flag
-    // if the journey is NOT monitored because it has been cancelled
+    // if the journey is NOT monitored because it has been cancelled.
+    // Treat absent Monitored field (null) as monitored=true — the Italian SIRI EPIP profile
+    // does not mandate the Monitored element, so null should not be treated as false.
     if (
-      !TRUE.equals(estimatedVehicleJourney.isMonitored()) &&
+      FALSE.equals(estimatedVehicleJourney.isMonitored()) &&
       !TRUE.equals(estimatedVehicleJourney.isCancellation())
     ) {
       return UpdateError.result(trip != null ? trip.getId() : null, NOT_MONITORED, dataSource);
