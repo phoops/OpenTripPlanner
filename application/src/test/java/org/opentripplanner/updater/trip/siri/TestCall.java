@@ -70,6 +70,11 @@ public class TestCall implements CallWrapper {
   }
 
   @Override
+  public Integer getOrder() {
+    return null;
+  }
+
+  @Override
   public Boolean isCancellation() {
     return cancellation;
   }

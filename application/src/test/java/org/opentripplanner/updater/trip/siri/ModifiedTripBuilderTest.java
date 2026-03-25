@@ -417,7 +417,8 @@ class ModifiedTripBuilderTest {
         TestCall.of().withStopPointRef(STOP_B_1.getId().getId()).build(),
         TestCall.of().withStopPointRef(STOP_C_1.getId().getId()).build()
       ),
-      entityResolver
+      entityResolver,
+      false
     );
 
     // Assert
@@ -435,7 +436,8 @@ class ModifiedTripBuilderTest {
         TestCall.of().withStopPointRef(STOP_B_1.getId().getId()).build(),
         TestCall.of().withStopPointRef(STOP_C_1.getId().getId()).build()
       ),
-      entityResolver
+      entityResolver,
+      false
     );
 
     // Assert
@@ -463,7 +465,8 @@ class ModifiedTripBuilderTest {
         TestCall.of().withStopPointRef(STOP_D.getId().getId()).build(),
         TestCall.of().withStopPointRef(STOP_C_1.getId().getId()).build()
       ),
-      entityResolver
+      entityResolver,
+      false
     );
 
     // Assert
@@ -481,7 +484,8 @@ class ModifiedTripBuilderTest {
         TestCall.of().withStopPointRef(STOP_B_1.getId().getId()).build(),
         TestCall.of().withStopPointRef(STOP_C_1.getId().getId()).withCancellation(true).build()
       ),
-      entityResolver
+      entityResolver,
+      false
     );
 
     // Assert
@@ -516,7 +520,8 @@ class ModifiedTripBuilderTest {
           .build(),
         TestCall.of().withStopPointRef(STOP_C_1.getId().getId()).build()
       ),
-      entityResolver
+      entityResolver,
+      false
     );
 
     // Assert

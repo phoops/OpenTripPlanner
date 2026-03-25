@@ -44,6 +44,13 @@ public interface CallWrapper {
   }
 
   String getStopPointRef();
+
+  /**
+   * Returns the 1-based stop sequence order from the SIRI call, or null if not set.
+   * Used to anchor partial SIRI updates (in-progress trips) to the correct stop positions.
+   */
+  Integer getOrder();
+
   Boolean isCancellation();
   Boolean isPredictionInaccurate();
   boolean isExtraCall();
@@ -71,6 +78,11 @@ public interface CallWrapper {
     @Override
     public String getStopPointRef() {
       return call.getStopPointRef() != null ? call.getStopPointRef().getValue() : null;
+    }
+
+    @Override
+    public Integer getOrder() {
+      return call.getOrder() != null ? call.getOrder().intValue() : null;
     }
 
     @Override
@@ -173,6 +185,11 @@ public interface CallWrapper {
     @Override
     public String getStopPointRef() {
       return call.getStopPointRef() != null ? call.getStopPointRef().getValue() : null;
+    }
+
+    @Override
+    public Integer getOrder() {
+      return call.getOrder() != null ? call.getOrder().intValue() : null;
     }
 
     @Override

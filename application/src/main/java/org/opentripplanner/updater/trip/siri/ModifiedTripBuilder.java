@@ -100,6 +100,10 @@ class ModifiedTripBuilder {
   /**
    * Create a new StopPattern and TripTimes for the trip based on the calls, and other fields read
    * in form the SIRI-ET update.
+   * <p>
+   * Partial updates are supported: SIRI-ET feeds often send only future stops for in-progress
+   * trips. If fewer calls are provided than stops in the pattern, the missing stops retain their
+   * scheduled times.
    */
   public Result<TripUpdate, UpdateError> build() {
     RealTimeTripTimesBuilder builder = existingTripTimes.createRealTimeFromScheduledTimes();
@@ -108,15 +112,15 @@ class ModifiedTripBuilder {
       return cancelTrip(builder);
     }
 
-    if (calls.size() < existingTripTimes.getNumStops()) {
-      return UpdateError.result(existingTripTimes.getTrip().getId(), TOO_FEW_STOPS, dataSource);
-    }
+    // A SIRI-ET feed for an in-progress trip may send only the remaining (future) stops.
+    // We accept partial updates; unmatched pattern stops keep their scheduled times.
+    boolean isPartial = calls.size() < existingTripTimes.getNumStops();
 
     if (calls.size() > existingTripTimes.getNumStops()) {
       return UpdateError.result(existingTripTimes.getTrip().getId(), TOO_MANY_STOPS, dataSource);
     }
 
-    var result = createStopPattern(pattern, calls, entityResolver);
+    var result = createStopPattern(pattern, calls, entityResolver, isPartial);
     if (result.isFailure()) {
       int invalidStopIndex = result.failureValue().stopIndex();
       LOG.info(
@@ -140,7 +144,7 @@ class ModifiedTripBuilder {
       return cancelTrip(builder);
     }
 
-    applyUpdates(builder);
+    applyUpdates(builder, isPartial);
 
     if (pattern.getStopPattern().equals(stopPattern)) {
       // This is the first update, and StopPattern has not been changed
@@ -189,10 +193,9 @@ class ModifiedTripBuilder {
 
   /**
    * Applies real-time updates from the calls into newTimes.
-   * Precondition: the number of calls is equal to the number of stops in the pattern (this is
-   * verified before calling this method).
+   * When {@code partial} is true, pattern stops with no matching call keep their scheduled times.
    */
-  private void applyUpdates(RealTimeTripTimesBuilder builder) {
+  private void applyUpdates(RealTimeTripTimesBuilder builder, boolean partial) {
     ZonedDateTime startOfService = ServiceDateUtils.asStartOfService(serviceDate, zoneId);
     Set<CallWrapper> alreadyVisited = new HashSet<>();
 
@@ -214,6 +217,10 @@ class ModifiedTripBuilder {
       }
 
       if (matchingCall == null) {
+        if (partial) {
+          // No real-time data for this stop — keep scheduled times.
+          continue;
+        }
         throw new IllegalStateException(
           "The stop at index %d on the trip %s cannot be matched with any call. This implies a bug.".formatted(
               stopIndex,
@@ -240,13 +247,15 @@ class ModifiedTripBuilder {
    * Creates a new StopPattern, based on an existing pattern, and list of calls. The stops can be
    * replaced with stops belonging to the same Station/StopPlace. The PickDrop values are updated
    * as well.
-   * Precondition: the number of calls is equal to the number of stops in the pattern (this is
-   * verified before calling this method).
+   * <p>
+   * When {@code partial} is true (fewer calls than stops), pattern stops without a matching call
+   * are left unchanged instead of triggering a STOP_MISMATCH failure.
    */
   static Result<StopPattern, UpdateError> createStopPattern(
     TripPattern pattern,
     List<CallWrapper> calls,
-    EntityResolver entityResolver
+    EntityResolver entityResolver,
+    boolean partial
   ) {
     int numberOfStops = pattern.numberOfStops();
     var builder = pattern.copyPlannedStopPattern();
@@ -288,7 +297,7 @@ class ModifiedTripBuilder {
         alreadyVisited.add(call);
         break;
       }
-      if (!matchFound) {
+      if (!matchFound && !partial) {
         return Result.failure(new UpdateError(null, STOP_MISMATCH, i));
       }
     }
