@@ -1,8 +1,5 @@
 package org.opentripplanner.transit.model.timetable;
 
-import static org.opentripplanner.transit.model.timetable.TimetableValidationError.ErrorCode.NEGATIVE_DWELL_TIME;
-import static org.opentripplanner.transit.model.timetable.TimetableValidationError.ErrorCode.NEGATIVE_HOP_TIME;
-
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
@@ -12,7 +9,6 @@ import java.util.function.IntUnaryOperator;
 import javax.annotation.Nullable;
 import org.opentripplanner.framework.i18n.I18NString;
 import org.opentripplanner.transit.model.basic.Accessibility;
-import org.opentripplanner.transit.model.framework.DataValidationException;
 import org.opentripplanner.transit.model.timetable.booking.BookingInfo;
 import org.opentripplanner.utils.lang.IntUtils;
 
@@ -249,34 +245,29 @@ public final class RealTimeTripTimes implements TripTimes {
   /**
    * When creating a scheduled TripTimes or wrapping it in updates, we could potentially imply
    * negative running or dwell times. We really don't want those being used in routing. This method
-   * checks that all internal times are increasing. Thus, this check should be used at the end of
-   * updating trip times, after any propagating or interpolating delay operations.
-   *
-   * @throws org.opentripplanner.transit.model.framework.DataValidationException of the first error
-   * found.
+   * checks that all internal times are increasing and clamps any violations to enforce
+   * monotonicity. This allows real-time updates from SIRI-ET producers that only update
+   * ExpectedDepartureTime without updating ExpectedArrivalTime.
    *
    * Note! This is a duplicate (almost) of the same method in ScheduledTripTimes.
-   * We should aim for just one implementation. We need to decide how to do this.
-   * A common abstract base class would simplify it, but may lead to other problems and performance
-   * overhead. We should look back on this after refactoring
-   * the rest of the timetable classes (calendar/patterns).
+   * We should aim for just one implementation.
    */
   private void validateNonIncreasingTimes() {
     final int nStops = scheduledTripTimes.getNumStops();
     int prevDep = -9_999_999;
     for (int s = 0; s < nStops; s++) {
-      final int arr = getArrivalTime(s);
-      final int dep = getDepartureTime(s);
+      int arr = arrivalTimes[s];
+      int dep = departureTimes[s];
 
-      if (dep < arr) {
-        throw new DataValidationException(
-          new TimetableValidationError(NEGATIVE_DWELL_TIME, s, getTrip())
-        );
-      }
+      // Clamp arrival to be >= previous departure (fix negative hop)
       if (prevDep > arr) {
-        throw new DataValidationException(
-          new TimetableValidationError(NEGATIVE_HOP_TIME, s, getTrip())
-        );
+        arrivalTimes[s] = prevDep;
+        arr = prevDep;
+      }
+      // Clamp departure to be >= arrival (fix negative dwell)
+      if (dep < arr) {
+        departureTimes[s] = arr;
+        dep = arr;
       }
       prevDep = dep;
     }
