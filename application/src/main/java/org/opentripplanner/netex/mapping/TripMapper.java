@@ -109,7 +109,12 @@ class TripMapper {
       builder.withNetexInternalPlanningCode(serviceJourney.getPrivateCode().getValue());
     }
 
-    builder.withShortName(serviceJourney.getPublicCode());
+    // Italian NeTEx (EPIP) uses PrivateCode for the UFI trip number instead of PublicCode
+    String shortName = serviceJourney.getPublicCode();
+    if (shortName == null && serviceJourney.getPrivateCode() != null) {
+      shortName = serviceJourney.getPrivateCode().getValue();
+    }
+    builder.withShortName(shortName);
     builder.withOperator(findOperator(serviceJourney));
 
     if (serviceJourney.getTransportMode() != null) {
@@ -155,9 +160,20 @@ class TripMapper {
     Route netexRoute = lookUpNetexRoute(serviceJourney);
     if (netexRoute != null && netexRoute.getDirectionType() != null) {
       return netexRoute.getDirectionType();
-    } else {
-      return null;
     }
+    // Fallback: read DirectionType directly from the ServiceJourneyPattern.
+    // Some NeTEx feeds (e.g. Italian profiles) use an inline RouteView instead of a
+    // RouteRef, so lookUpNetexRoute() returns null even though the pattern itself carries
+    // a <DirectionType> element.
+    if (serviceJourney.getJourneyPatternRef() != null) {
+      JourneyPattern_VersionStructure journeyPattern = journeyPatternsById.lookup(
+        serviceJourney.getJourneyPatternRef().getValue().getRef()
+      );
+      if (journeyPattern != null && journeyPattern.getDirectionType() != null) {
+        return journeyPattern.getDirectionType();
+      }
+    }
+    return null;
   }
 
   private Route lookUpNetexRoute(ServiceJourney serviceJourney) {

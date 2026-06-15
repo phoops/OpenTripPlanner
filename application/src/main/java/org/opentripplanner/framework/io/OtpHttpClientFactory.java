@@ -99,12 +99,14 @@ public class OtpHttpClientFactory implements AutoCloseable {
             .setTimeToLive(TimeValue.of(connectionTtl))
             .build()
         )
+        .useSystemProperties()
         .build();
 
     HttpClientBuilder httpClientBuilder = HttpClients.custom()
       .setUserAgent("OpenTripPlanner")
       .setConnectionManager(connectionManager)
-      .setDefaultRequestConfig(requestConfig(timeout));
+      .setDefaultRequestConfig(requestConfig(timeout))
+      .useSystemProperties();
 
     httpClient = httpClientBuilder.build();
   }

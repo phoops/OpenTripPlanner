@@ -37,6 +37,7 @@ import org.opentripplanner.transit.model.timetable.TripTimesFactory;
 import org.rutebanken.netex.model.DatedServiceJourney;
 import org.rutebanken.netex.model.DatedServiceJourneyRefStructure;
 import org.rutebanken.netex.model.DestinationDisplay;
+import org.rutebanken.netex.model.DirectionView;
 import org.rutebanken.netex.model.FlexibleLine;
 import org.rutebanken.netex.model.JourneyPattern_VersionStructure;
 import org.rutebanken.netex.model.OperatingDay;
@@ -407,6 +408,20 @@ class TripPatternMapper {
       return HEADSIGN_EMPTY;
     }
     String headsign = stopTimesMapper.findTripHeadsign(journeyPattern, times.get(0));
-    return headsign == null ? HEADSIGN_EMPTY : headsign;
+    if (headsign != null) {
+      return headsign;
+    }
+    // Fallback: use DirectionView name from the ServiceJourneyPattern.
+    // Some NeTEx feeds (e.g. Italian profiles) put the destination name in
+    // <DirectionView><Name> at the pattern level rather than referencing a
+    // DestinationDisplay element per stop.
+    DirectionView directionView = journeyPattern.getDirectionView();
+    if (directionView != null) {
+      String name = MultilingualStringMapper.nullableValueOf(directionView.getName());
+      if (name != null && !name.isBlank()) {
+        return name;
+      }
+    }
+    return HEADSIGN_EMPTY;
   }
 }

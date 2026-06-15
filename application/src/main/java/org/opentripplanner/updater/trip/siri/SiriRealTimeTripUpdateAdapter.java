@@ -1,5 +1,6 @@
 package org.opentripplanner.updater.trip.siri;
 
+import static java.lang.Boolean.FALSE;
 import static java.lang.Boolean.TRUE;
 import static org.opentripplanner.updater.spi.UpdateErrorType.NOT_MONITORED;
 import static org.opentripplanner.updater.spi.UpdateErrorType.NO_START_DATE;
@@ -203,9 +204,11 @@ public class SiriRealTimeTripUpdateAdapter {
     Trip trip = entityResolver.resolveTrip(estimatedVehicleJourney);
 
     // Check if EstimatedVehicleJourney is reported as NOT monitored, ignore the notMonitored-flag
-    // if the journey is NOT monitored because it has been cancelled
+    // if the journey is NOT monitored because it has been cancelled.
+    // Treat absent Monitored field (null) as monitored=true — the Italian SIRI EPIP profile
+    // does not mandate the Monitored element, so null should not be treated as false.
     if (
-      !TRUE.equals(estimatedVehicleJourney.isMonitored()) &&
+      FALSE.equals(estimatedVehicleJourney.isMonitored()) &&
       !TRUE.equals(estimatedVehicleJourney.isCancellation())
     ) {
       throw UpdateException.of(trip != null ? trip.getId() : null, NOT_MONITORED);
@@ -269,9 +272,11 @@ public class SiriRealTimeTripUpdateAdapter {
     Trip trip = entityResolver.resolveTrip(estimatedVehicleJourney);
 
     // Check if EstimatedVehicleJourney is reported as NOT monitored, ignore the notMonitored-flag
-    // if the journey is NOT monitored because it has been cancelled
+    // if the journey is NOT monitored because it has been cancelled.
+    // Treat absent Monitored field (null) as monitored=true — the Italian SIRI EPIP profile
+    // does not mandate the Monitored element, so null should not be treated as false.
     if (
-      !TRUE.equals(estimatedVehicleJourney.isMonitored()) &&
+      FALSE.equals(estimatedVehicleJourney.isMonitored()) &&
       !TRUE.equals(estimatedVehicleJourney.isCancellation())
     ) {
       throw UpdateException.of(trip != null ? trip.getId() : null, NOT_MONITORED);

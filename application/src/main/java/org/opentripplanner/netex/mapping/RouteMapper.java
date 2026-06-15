@@ -12,6 +12,7 @@ import org.opentripplanner.graph_builder.issue.api.DataImportIssueStore;
 import org.opentripplanner.netex.index.api.NetexEntityIndexReadOnlyView;
 import org.opentripplanner.netex.mapping.support.FeedScopedIdFactory;
 import org.opentripplanner.netex.mapping.support.NetexMainAndSubMode;
+import org.opentripplanner.transit.model.basic.TransitMode;
 import org.opentripplanner.transit.model.framework.EntityById;
 import org.opentripplanner.transit.model.network.BikeAccess;
 import org.opentripplanner.transit.model.network.GroupOfRoutes;
@@ -82,10 +83,20 @@ class RouteMapper {
     NonLocalizedString longName = NonLocalizedString.ofNullable(line.getName().getValue());
     builder.withLongName(longName);
     builder.withShortName(line.getPublicCode());
+    if (line.getDescription() != null) {
+      builder.withDescription(line.getDescription().getValue());
+    }
+    if (line.getUrl() != null) {
+      builder.withUrl(line.getUrl());
+    }
 
+    // Default to BUS when TransportMode is absent (allowed by Italian NeTEx EPIP profile)
+    var effectiveMode = line.getTransportMode() != null
+      ? line.getTransportMode()
+      : AllVehicleModesOfTransportEnumeration.BUS;
     NetexMainAndSubMode mode;
     try {
-      mode = transportModeMapper.map(line.getTransportMode(), line.getTransportSubmode());
+      mode = transportModeMapper.map(effectiveMode, line.getTransportSubmode());
     } catch (TransportModeMapper.UnsupportedModeException e) {
       issueStore.add(
         "UnsupportedModeInLine",
@@ -98,6 +109,7 @@ class RouteMapper {
 
     builder.withMode(mode.mainMode());
     builder.withNetexSubmode(mode.subMode());
+    builder.withGtfsType(gtfsRouteTypeFromMode(mode.mainMode()));
 
     if (line instanceof FlexibleLine_VersionStructure) {
       builder.withFlexibleLineType(
@@ -124,7 +136,7 @@ class RouteMapper {
     // but currently it doesn't look it is being parsed.
     // until there is better information from the operators we assume that all ferries allow
     // bicycles on board.
-    if (line.getTransportMode().equals(AllVehicleModesOfTransportEnumeration.WATER)) {
+    if (AllVehicleModesOfTransportEnumeration.WATER.equals(line.getTransportMode())) {
       if (ferryIdsNotAllowedForBicycle.contains(line.getId())) {
         builder.withBikesAllowed(BikeAccess.NOT_ALLOWED);
       } else {
@@ -156,8 +168,9 @@ class RouteMapper {
   }
 
   /**
-   * Find an agency by mapping the GroupOfLines/Network Authority. If no authority is found a dummy
-   * agency is created and returned.
+   * Find an agency by mapping the GroupOfLines/Network Authority. If no authority is found, fall
+   * back to the line's OperatorRef (creating an Agency from the Operator). If neither is found, a
+   * dummy agency is created and returned.
    */
   private Agency findOrCreateAuthority(Line_VersionStructure line) {
     GroupOfLinesRefStructure representedByGroupRef = line.getRepresentedByGroupRef();
@@ -175,8 +188,22 @@ class RouteMapper {
     } else if (line.getAuthorityRef() != null) {
       agency = agenciesById.get(idFactory.createId(line.getAuthorityRef().getRef()));
     }
-    // No authority found in Network or GroupOfLines.
-    // Use the dummy agency, create if necessary
+
+    // Fallback: use the line's OperatorRef to derive an agency when no Authority is found.
+    // This handles NeTEx feeds (e.g. Italian EPIP profile) that declare an Operator but no
+    // Authority on the Line, which is valid per the profile spec.
+    if (agency == null && line.getOperatorRef() != null) {
+      Operator operator = operatorsById.get(idFactory.createId(line.getOperatorRef().getRef()));
+      if (operator != null) {
+        agency = agenciesById.get(operator.getId());
+        if (agency == null) {
+          agency = authorityMapper.mapOperatorToAgency(operator);
+          agenciesById.add(agency);
+        }
+      }
+    }
+
+    // No authority or operator found — use the dummy agency, create if necessary
     return agency != null ? agency : createOrGetDummyAgency(line);
   }
 
@@ -211,5 +238,23 @@ class RouteMapper {
     }
 
     return brandingsById.get(idFactory.createId(brandingRef.getRef()));
+  }
+
+  /** Maps OTP TransitMode to the GTFS extended route type integer (GTFS spec table 1). */
+  private static int gtfsRouteTypeFromMode(TransitMode mode) {
+    return switch (mode) {
+      case TRAM -> 0;
+      case SUBWAY -> 1;
+      case RAIL, COACH -> 2;
+      case BUS -> 3;
+      case FERRY -> 4;
+      case CABLE_CAR -> 5;
+      case GONDOLA -> 6;
+      case FUNICULAR -> 7;
+      case TROLLEYBUS -> 11;
+      case MONORAIL -> 12;
+      // fall back to BUS
+      default -> 3;
+    };
   }
 }

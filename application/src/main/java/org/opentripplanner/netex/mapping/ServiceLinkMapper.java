@@ -27,8 +27,10 @@ import org.opentripplanner.transit.model.site.StopLocation;
 import org.rutebanken.netex.model.JourneyPattern_VersionStructure;
 import org.rutebanken.netex.model.LinkInLinkSequence_VersionedChildStructure;
 import org.rutebanken.netex.model.LinkSequenceProjection_VersionStructure;
+import org.rutebanken.netex.model.PointInLinkSequence_VersionedChildStructure;
 import org.rutebanken.netex.model.ServiceLink;
 import org.rutebanken.netex.model.ServiceLinkInJourneyPattern_VersionedChildStructure;
+import org.rutebanken.netex.model.StopPointInJourneyPattern;
 
 /**
  * Maps NeTEx ServiceLinks to arrays of LineStrings.
@@ -79,44 +81,77 @@ class ServiceLinkMapper {
     StopPattern stopPattern
   ) {
     LineString[] geometries = new LineString[stopPattern.getSize() - 1];
-    if (journeyPattern.getLinksInSequence() == null) {
+
+    // Standard NeTEx: ServiceLinks listed in linksInSequence
+    if (journeyPattern.getLinksInSequence() != null) {
+      List<LinkInLinkSequence_VersionedChildStructure> linksInJourneyPattern = journeyPattern
+        .getLinksInSequence()
+        .getServiceLinkInJourneyPatternOrTimingLinkInJourneyPattern();
+
+      if (linksInJourneyPattern.size() != stopPattern.getSize() - 1) {
+        issueStore.add(
+          "WrongNumberOfServiceLinks",
+          "The journey pattern %s should have exactly %d ServiceLinks",
+          journeyPattern.getId(),
+          stopPattern.getSize() - 1
+        );
+        return geometries;
+      }
+
+      for (int i = 0; i < linksInJourneyPattern.size(); i++) {
+        var linkInLinkSequence = linksInJourneyPattern.get(i);
+        if (
+          linkInLinkSequence instanceof
+            ServiceLinkInJourneyPattern_VersionedChildStructure serviceLinkInJourneyPattern
+        ) {
+          String serviceLinkRef = serviceLinkInJourneyPattern.getServiceLinkRef().getRef();
+          ServiceLink serviceLink = serviceLinkById.lookup(serviceLinkRef);
+
+          if (serviceLink != null) {
+            geometries[i] = mapServiceLink(serviceLink, stopPattern, i);
+          } else {
+            issueStore.add(
+              "MissingServiceLink",
+              "ServiceLink %s not found in journey pattern %s",
+              serviceLinkRef,
+              journeyPattern.getId()
+            );
+          }
+        }
+      }
       return geometries;
     }
-    List<LinkInLinkSequence_VersionedChildStructure> linksInJourneyPattern = journeyPattern
-      .getLinksInSequence()
-      .getServiceLinkInJourneyPatternOrTimingLinkInJourneyPattern();
 
-    if (linksInJourneyPattern.size() != stopPattern.getSize() - 1) {
-      issueStore.add(
-        "WrongNumberOfServiceLinks",
-        "The journey pattern %s should have exactly %d ServiceLinks",
-        journeyPattern.getId(),
-        stopPattern.getSize() - 1
-      );
-      return geometries;
-    }
+    // Italian NeTEx profile (EPIP): OnwardServiceLinkRef on each StopPointInJourneyPattern
+    if (journeyPattern.getPointsInSequence() != null) {
+      List<PointInLinkSequence_VersionedChildStructure> points = journeyPattern
+        .getPointsInSequence()
+        .getPointInJourneyPatternOrStopPointInJourneyPatternOrTimingPointInJourneyPattern();
 
-    for (int i = 0; i < linksInJourneyPattern.size(); i++) {
-      var linkInLinkSequence = linksInJourneyPattern.get(i);
-      if (
-        linkInLinkSequence instanceof
-          ServiceLinkInJourneyPattern_VersionedChildStructure serviceLinkInJourneyPattern
-      ) {
-        String serviceLinkRef = serviceLinkInJourneyPattern.getServiceLinkRef().getRef();
-        ServiceLink serviceLink = serviceLinkById.lookup(serviceLinkRef);
-
-        if (serviceLink != null) {
-          geometries[i] = mapServiceLink(serviceLink, stopPattern, i);
-        } else {
-          issueStore.add(
-            "MissingServiceLink",
-            "ServiceLink %s not found in journey pattern %s",
-            serviceLinkRef,
-            journeyPattern.getId()
-          );
+      int linkIndex = 0;
+      for (PointInLinkSequence_VersionedChildStructure point : points) {
+        if (point instanceof StopPointInJourneyPattern stopPoint) {
+          if (
+            stopPoint.getOnwardServiceLinkRef() != null && linkIndex < stopPattern.getSize() - 1
+          ) {
+            String serviceLinkRef = stopPoint.getOnwardServiceLinkRef().getRef();
+            ServiceLink serviceLink = serviceLinkById.lookup(serviceLinkRef);
+            if (serviceLink != null) {
+              geometries[linkIndex] = mapServiceLink(serviceLink, stopPattern, linkIndex);
+            } else {
+              issueStore.add(
+                "MissingServiceLink",
+                "ServiceLink %s not found in journey pattern %s",
+                serviceLinkRef,
+                journeyPattern.getId()
+              );
+            }
+            linkIndex++;
+          }
         }
       }
     }
+
     return geometries;
   }
 
@@ -126,13 +161,26 @@ class ServiceLinkMapper {
     StopPattern stopPattern,
     int stopIndex
   ) {
+    if (!isFromToPointRefsValid(serviceLink, stopPattern, stopIndex)) {
+      return null;
+    }
+
+    // Italian NeTEx profile (EPIP) places gml:LineString directly on ServiceLink
+    // rather than inside a projections/LinkSequenceProjection wrapper
+    if (serviceLink.getLineString() != null) {
+      return mapLineString(
+        serviceLink.getLineString(),
+        serviceLink.getId(),
+        stopPattern,
+        stopIndex
+      );
+    }
+
     if (
       serviceLink.getProjections() == null ||
       serviceLink.getProjections().getProjectionRefOrProjection() == null
     ) {
       issueStore.add(new MissingProjectionInServiceLink(serviceLink.getId()));
-      return null;
-    } else if (!isFromToPointRefsValid(serviceLink, stopPattern, stopIndex)) {
       return null;
     }
 
@@ -141,30 +189,12 @@ class ServiceLinkMapper {
       .getProjectionRefOrProjection()) {
       Object projectionObj = projectionElement.getValue();
       if (projectionObj instanceof LinkSequenceProjection_VersionStructure linkSequenceProjection) {
-        LineStringType lineString = linkSequenceProjection.getLineString();
-        if (!isProjectionValid(lineString, serviceLink.getId())) {
-          return null;
-        }
-
-        List<Double> positionList = getLineStringCoordinates(lineString);
-        Coordinate[] coordinates = new Coordinate[positionList.size() / 2];
-        for (int i = 0; i < positionList.size(); i += 2) {
-          coordinates[i / 2] = new Coordinate(positionList.get(i + 1), positionList.get(i));
-        }
-        final LineString geometry = GEOMETRY_FACTORY.createLineString(coordinates);
-
-        if (
-          !isGeometryValid(geometry, serviceLink.getId()) ||
-          !areEndpointsWithinTolerance(
-            geometry,
-            stopPattern.getStop(stopIndex),
-            stopPattern.getStop(stopIndex + 1),
-            serviceLink.getId()
-          )
-        ) {
-          return null;
-        }
-        return geometry;
+        return mapLineString(
+          linkSequenceProjection.getLineString(),
+          serviceLink.getId(),
+          stopPattern,
+          stopIndex
+        );
       }
     }
 
@@ -174,6 +204,60 @@ class ServiceLinkMapper {
       serviceLink.getId()
     );
     return null;
+  }
+
+  @Nullable
+  private LineString mapLineString(
+    LineStringType lineString,
+    String serviceLinkId,
+    StopPattern stopPattern,
+    int stopIndex
+  ) {
+    if (!isProjectionValid(lineString, serviceLinkId)) {
+      return null;
+    }
+
+    List<Double> positionList = getLineStringCoordinates(lineString);
+
+    // gml:posList axis order varies by NeTEx profile:
+    // - Standard NeTEx (e.g. Norwegian): lat/lon → swap to Coordinate(lon, lat)
+    // - Italian NeTEx (EPIP): lon/lat → no swap needed
+    // Auto-detect by checking which ordering puts the first point closer to the fromStop.
+    Coordinate fromStopCoord = stopPattern.getStop(stopIndex).getCoordinate().asJtsCoordinate();
+    double v0 = positionList.get(0);
+    double v1 = positionList.get(1);
+    // Try lon/lat (no swap): Coordinate(v0, v1)
+    double distLonLat = SphericalDistanceLibrary.fastDistance(
+      fromStopCoord,
+      new Coordinate(v0, v1)
+    );
+    // Try lat/lon (swap): Coordinate(v1, v0)
+    double distLatLon = SphericalDistanceLibrary.fastDistance(
+      fromStopCoord,
+      new Coordinate(v1, v0)
+    );
+    boolean lonFirst = distLonLat <= distLatLon;
+
+    Coordinate[] coordinates = new Coordinate[positionList.size() / 2];
+    for (int i = 0; i < positionList.size(); i += 2) {
+      coordinates[i / 2] = lonFirst
+        ? new Coordinate(positionList.get(i), positionList.get(i + 1))
+        : new Coordinate(positionList.get(i + 1), positionList.get(i));
+    }
+    final LineString geometry = GEOMETRY_FACTORY.createLineString(coordinates);
+
+    if (
+      !isGeometryValid(geometry, serviceLinkId) ||
+      !areEndpointsWithinTolerance(
+        geometry,
+        stopPattern.getStop(stopIndex),
+        stopPattern.getStop(stopIndex + 1),
+        serviceLinkId
+      )
+    ) {
+      return null;
+    }
+    return geometry;
   }
 
   /** create a 2-point linestring (a straight line segment) between the two stops */
@@ -227,6 +311,12 @@ class ServiceLinkMapper {
     return true;
   }
 
+  /**
+   * Extract the flat coordinate list from a gml:LineString, supporting both {@code posList} and
+   * individual {@code pos} elements ({@code posOrPointProperty}). Mirrors the upstream v2.9.0
+   * handling — the Italian EPIP profile uses {@code pos} elements, so a {@code posList}-only read
+   * would NPE.
+   */
   private List<Double> getLineStringCoordinates(LineStringType lineString) {
     if (lineString.getPosList() != null) {
       return lineString.getPosList().getValue();
