@@ -2,7 +2,6 @@ package org.opentripplanner.updater.trip.siri.moduletests.rejection;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.opentripplanner.updater.spi.UpdateErrorType.STOP_MISMATCH;
-import static org.opentripplanner.updater.spi.UpdateErrorType.TOO_FEW_STOPS;
 import static org.opentripplanner.updater.spi.UpdateErrorType.TOO_MANY_STOPS;
 import static org.opentripplanner.updater.spi.UpdateErrorType.UNKNOWN_STOP;
 
@@ -33,10 +32,12 @@ class InvalidCallsTest implements RealtimeTestConstants {
     .addStop(STOP_C, "0:00:40", "0:00:41");
 
   @Test
-  void testTooFewCalls() {
+  void testTooFewCallsIsAcceptedAsPartialUpdate() {
     var env = ENV_BUILDER.addTrip(TRIP_INPUT).build();
     var siri = SiriTestHelper.of(env);
 
+    // Only 2 of the 3 stops are reported — an in-progress trip. The phoops partial-update support
+    // accepts this update (the unmatched stop keeps its scheduled times) instead of rejecting it.
     var updates = siri
       .etBuilder()
       .withDatedVehicleJourneyRef(TRIP_1_ID)
@@ -51,8 +52,8 @@ class InvalidCallsTest implements RealtimeTestConstants {
 
     var result = siri.applyEstimatedTimetable(updates);
 
-    assertEquals(1, result.failed());
-    assertEquals(Set.of(TOO_FEW_STOPS), result.failures().keySet());
+    assertEquals(0, result.failed());
+    assertEquals(1, result.successful());
   }
 
   @Test

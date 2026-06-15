@@ -1,13 +1,12 @@
 package org.opentripplanner.updater.trip.siri.moduletests.rejection;
 
-import static org.opentripplanner.updater.spi.UpdateResultAssertions.assertFailure;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.Test;
 import org.opentripplanner.transit.model._data.TransitTestEnvironment;
 import org.opentripplanner.transit.model._data.TransitTestEnvironmentBuilder;
 import org.opentripplanner.transit.model._data.TripInput;
 import org.opentripplanner.transit.model.site.RegularStop;
-import org.opentripplanner.updater.spi.UpdateErrorType;
 import org.opentripplanner.updater.trip.RealtimeTestConstants;
 import org.opentripplanner.updater.trip.SiriTestHelper;
 
@@ -29,8 +28,10 @@ class NegativeTimesTest implements RealtimeTestConstants {
     .addStop(STOP_B, "0:01:10", "0:01:11")
     .addStop(STOP_C, "0:01:20", "0:01:21");
 
+  // SIRI-ET updates with a negative hop/dwell are clamped to monotonic times (phoops) rather than
+  // rejected, so these updates are now accepted.
   @Test
-  void testNegativeHopTime() {
+  void testNegativeHopTimeIsClamped() {
     var env = ENV_BUILDER.addTrip(TRIP_1_INPUT).build();
     var siri = SiriTestHelper.of(env);
 
@@ -48,11 +49,12 @@ class NegativeTimesTest implements RealtimeTestConstants {
 
     var result = siri.applyEstimatedTimetable(updates);
 
-    assertFailure(UpdateErrorType.NEGATIVE_HOP_TIME, result);
+    assertEquals(0, result.failed());
+    assertEquals(1, result.successful());
   }
 
   @Test
-  void testNegativeDwellTime() {
+  void testNegativeDwellTimeIsClamped() {
     var env = ENV_BUILDER.addTrip(TRIP_2_INPUT).build();
     var siri = SiriTestHelper.of(env);
 
@@ -73,6 +75,7 @@ class NegativeTimesTest implements RealtimeTestConstants {
 
     var result = siri.applyEstimatedTimetable(updates);
 
-    assertFailure(UpdateErrorType.NEGATIVE_DWELL_TIME, result);
+    assertEquals(0, result.failed());
+    assertEquals(1, result.successful());
   }
 }

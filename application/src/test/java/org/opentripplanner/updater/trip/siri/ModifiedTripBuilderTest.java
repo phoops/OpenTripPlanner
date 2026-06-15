@@ -166,6 +166,49 @@ class ModifiedTripBuilderTest {
   }
 
   @Test
+  void testPartialUpdateKeepsScheduledTimesForUnmatchedStops() {
+    // In-progress trip: the SIRI-ET feed sends only the remaining stops (B, C); A is already passed.
+    // The unmatched stop A must keep its scheduled times; B and C receive the real-time times.
+    var tripUpdate = new ModifiedTripBuilder(
+      TRIP_TIMES,
+      PATTERN,
+      SERVICE_DATE,
+      timetableRepository.getTimeZone(),
+      entityResolver,
+      List.of(
+        TestCall.of()
+          .withStopPointRef(STOP_B_1.getId().getId())
+          .withAimedArrivalTime(zonedDateTime(10, 10))
+          .withExpectedArrivalTime(zonedDateTime(10, 11))
+          .withAimedDepartureTime(zonedDateTime(10, 12))
+          .withExpectedDepartureTime(zonedDateTime(10, 13))
+          .build(),
+        TestCall.of()
+          .withStopPointRef(STOP_C_1.getId().getId())
+          .withAimedArrivalTime(zonedDateTime(10, 20))
+          .withExpectedArrivalTime(zonedDateTime(10, 22))
+          .build()
+      ),
+      false,
+      null,
+      false,
+      "DATASOURCE"
+    ).build();
+
+    assertEquals(PATTERN.getStopPattern(), tripUpdate.stopPattern());
+    TripTimes updatedTimes = tripUpdate.tripTimes();
+    // Stop A (unmatched) keeps its scheduled times (10:00 / 10:00).
+    assertEquals(secondsInDay(10, 0), updatedTimes.getArrivalTime(0));
+    assertEquals(secondsInDay(10, 0), updatedTimes.getDepartureTime(0));
+    // Stops B and C receive the real-time values.
+    assertEquals(secondsInDay(10, 11), updatedTimes.getArrivalTime(1));
+    assertEquals(secondsInDay(10, 13), updatedTimes.getDepartureTime(1));
+    assertEquals(secondsInDay(10, 22), updatedTimes.getArrivalTime(2));
+    assertEquals(secondsInDay(10, 22), updatedTimes.getDepartureTime(2));
+    assertEquals(RealTimeState.UPDATED, updatedTimes.getRealTimeState());
+  }
+
+  @Test
   void testUpdateCancellation() {
     var tripUpdate = new ModifiedTripBuilder(
       TRIP_TIMES,
@@ -248,7 +291,10 @@ class ModifiedTripBuilderTest {
   }
 
   @Test
-  void testUpdateValidationFailure() {
+  void testUpdateNegativeDwellIsClamped() {
+    // Stop B's expected departure (10:10) is before its expected arrival (10:12) — a negative dwell.
+    // The phoops clamp accepts the update and raises the departure to the arrival instead of
+    // rejecting the whole trip with NEGATIVE_DWELL_TIME.
     var tripUpdate = new ModifiedTripBuilder(
       TRIP_TIMES,
       PATTERN,
@@ -278,10 +324,12 @@ class ModifiedTripBuilderTest {
       null,
       false,
       "DATASOURCE"
-    );
+    ).build();
 
-    var updateError = assertFailure(UpdateErrorType.NEGATIVE_DWELL_TIME, tripUpdate::build);
-    assertEquals(1, updateError.stopIndex());
+    TripTimes updatedTimes = tripUpdate.tripTimes();
+    // Negative dwell at stop 1 is clamped: departure raised to the arrival time (10:12).
+    assertEquals(secondsInDay(10, 12), updatedTimes.getArrivalTime(1));
+    assertEquals(secondsInDay(10, 12), updatedTimes.getDepartureTime(1));
   }
 
   /**
@@ -391,7 +439,8 @@ class ModifiedTripBuilderTest {
         TestCall.of().withStopPointRef(STOP_B_1.getId().getId()).build(),
         TestCall.of().withStopPointRef(STOP_C_1.getId().getId()).build()
       ),
-      entityResolver
+      entityResolver,
+      false
     );
 
     assertEquals(PATTERN.getStopPattern(), result);
@@ -407,7 +456,8 @@ class ModifiedTripBuilderTest {
         TestCall.of().withStopPointRef(STOP_B_1.getId().getId()).build(),
         TestCall.of().withStopPointRef(STOP_C_1.getId().getId()).build()
       ),
-      entityResolver
+      entityResolver,
+      false
     );
 
     // Assert
@@ -436,7 +486,8 @@ class ModifiedTripBuilderTest {
           TestCall.of().withStopPointRef(STOP_D.getId().getId()).build(),
           TestCall.of().withStopPointRef(STOP_C_1.getId().getId()).build()
         ),
-        entityResolver
+        entityResolver,
+        false
       )
     );
   }
@@ -451,7 +502,8 @@ class ModifiedTripBuilderTest {
         TestCall.of().withStopPointRef(STOP_B_1.getId().getId()).build(),
         TestCall.of().withStopPointRef(STOP_C_1.getId().getId()).withCancellation(true).build()
       ),
-      entityResolver
+      entityResolver,
+      false
     );
 
     // Assert
@@ -485,7 +537,8 @@ class ModifiedTripBuilderTest {
           .build(),
         TestCall.of().withStopPointRef(STOP_C_1.getId().getId()).build()
       ),
-      entityResolver
+      entityResolver,
+      false
     );
 
     // Assert

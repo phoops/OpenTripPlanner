@@ -108,9 +108,14 @@ class ModifiedTripBuilder {
       return cancelTrip(builder);
     }
 
-    if (calls.size() < existingTripTimes.getNumStops()) {
+    // An update with no calls carries no real-time information — reject it.
+    if (calls.isEmpty()) {
       throw UpdateException.of(existingTripTimes.getTrip().getId(), TOO_FEW_STOPS);
     }
+
+    // A SIRI-ET feed for an in-progress trip may send only the remaining (future) stops.
+    // Accept partial (non-empty) updates; unmatched pattern stops keep their scheduled times.
+    boolean isPartial = calls.size() < existingTripTimes.getNumStops();
 
     if (calls.size() > existingTripTimes.getNumStops()) {
       throw UpdateException.of(existingTripTimes.getTrip().getId(), TOO_MANY_STOPS);
@@ -118,7 +123,7 @@ class ModifiedTripBuilder {
 
     StopPattern stopPattern;
     try {
-      stopPattern = createStopPattern(pattern, calls, entityResolver);
+      stopPattern = createStopPattern(pattern, calls, entityResolver, isPartial);
     } catch (UpdateException e) {
       LOG.info(
         "Invalid SIRI-ET data for trip {} - {} at stop index {}",
@@ -133,7 +138,7 @@ class ModifiedTripBuilder {
       return cancelTrip(builder);
     }
 
-    applyUpdates(builder);
+    applyUpdates(builder, isPartial);
 
     if (pattern.getStopPattern().equals(stopPattern)) {
       // This is the first update, and StopPattern has not been changed
@@ -157,6 +162,9 @@ class ModifiedTripBuilder {
 
     // TODO - Handle DataValidationException at the outermost level (pr trip)
     try {
+      // SIRI-ET producers may send slightly inconsistent times (e.g. a departure update without a
+      // matching arrival update); clamp to monotonic rather than rejecting the whole update.
+      builder.clampNonDecreasingTimes();
       var newTimes = builder.build();
       LOG.debug("A valid TripUpdate object was applied using the Timetable class update method.");
       return new TripUpdate(stopPattern, newTimes, serviceDate, dataSource);
@@ -183,7 +191,7 @@ class ModifiedTripBuilder {
    * Precondition: the number of calls is equal to the number of stops in the pattern (this is
    * verified before calling this method).
    */
-  private void applyUpdates(RealTimeTripTimesBuilder builder) {
+  private void applyUpdates(RealTimeTripTimesBuilder builder, boolean partial) {
     ZonedDateTime startOfService = ServiceDateUtils.asStartOfService(serviceDate, zoneId);
     Set<CallWrapper> alreadyVisited = new HashSet<>();
 
@@ -205,6 +213,10 @@ class ModifiedTripBuilder {
       }
 
       if (matchingCall == null) {
+        if (partial) {
+          // Partial (in-progress) update: no call for this stop — keep its scheduled times.
+          continue;
+        }
         throw new IllegalStateException(
           "The stop at index %d on the trip %s cannot be matched with any call. This implies a bug.".formatted(
             stopIndex,
@@ -237,7 +249,8 @@ class ModifiedTripBuilder {
   static StopPattern createStopPattern(
     TripPattern pattern,
     List<CallWrapper> calls,
-    EntityResolver entityResolver
+    EntityResolver entityResolver,
+    boolean partial
   ) throws UpdateException {
     int numberOfStops = pattern.numberOfStops();
     var builder = pattern.copyPlannedStopPattern();
@@ -279,7 +292,7 @@ class ModifiedTripBuilder {
         alreadyVisited.add(call);
         break;
       }
-      if (!matchFound) {
+      if (!matchFound && !partial) {
         throw UpdateException.ofStopIndex(STOP_MISMATCH, i);
       }
     }

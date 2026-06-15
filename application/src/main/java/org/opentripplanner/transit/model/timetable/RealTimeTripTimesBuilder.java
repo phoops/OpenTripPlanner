@@ -338,6 +338,36 @@ public class RealTimeTripTimesBuilder {
     return hasCopiedTimes;
   }
 
+  /**
+   * Clamp any non-increasing arrival/departure times so they become monotonically non-decreasing,
+   * fixing negative hop (arrival before previous departure) and negative dwell (departure before
+   * arrival). This is used only by the SIRI-ET update path (see ModifiedTripBuilder) to tolerate
+   * slightly-inconsistent producer data — e.g. an updated ExpectedDepartureTime without a matching
+   * ExpectedArrivalTime — instead of rejecting the whole update. All other real-time sources keep
+   * the strict validation in {@link RealTimeTripTimes}.
+   */
+  public RealTimeTripTimesBuilder clampNonDecreasingTimes() {
+    int prevDep = Integer.MIN_VALUE;
+    for (int s = 0; s < numberOfStops(); s++) {
+      Integer arr = getArrivalTime(s);
+      Integer dep = getDepartureTime(s);
+      if (arr == null || dep == null) {
+        // Unset stop resolves to its (already monotonic) scheduled time — nothing to clamp.
+        continue;
+      }
+      if (prevDep > arr) {
+        withArrivalTime(s, prevDep);
+        arr = prevDep;
+      }
+      if (dep < arr) {
+        withDepartureTime(s, arr);
+        dep = arr;
+      }
+      prevDep = dep;
+    }
+    return this;
+  }
+
   public RealTimeTripTimes build() {
     return new RealTimeTripTimes(this);
   }
